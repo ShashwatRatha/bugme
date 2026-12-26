@@ -373,7 +373,7 @@ std::optional<Debugger::MemRegion> Debugger::getRegion(const uint64_t& addr) {
     strStream >> addrSpace >> perms;
     uint64_t start, end;
     sscanf(addrSpace.c_str(), "%lx-%lx", &start, &end);
-    if (start <= addr && addr <= end) {
+    if (start <= addr && addr < end) {
       return MemRegion(
           {start, end, perms[0] == 'r', perms[1] == 'w', perms[2] == 'x'});
     }
