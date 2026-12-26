@@ -421,8 +421,8 @@ void Debugger::memRead(std::uint64_t addr, std::size_t n) {
     std::cout << "0x" << std::hex << addr + i << ": ";
     std::string rep{};
     long word = ptReadMem(mPid, addr + i);
-    for (int j = 7; left > 0 && j >= 0;
-         j--) {  // correction for little-endian order
+    for (int j = 0; left > 0 && j < 8;
+         j++) {  // correction for little-endian order
       uint8_t byte = (word >> (j * 8)) & 0xff;
       printf("%02x ", byte);
       rep.push_back(byte > 31 && byte < 127 ? byte : '.');
@@ -431,8 +431,8 @@ void Debugger::memRead(std::uint64_t addr, std::size_t n) {
     std::cout << "    ";
 
     word = ptReadMem(mPid, addr + i + 8);
-    for (int j = 7; left > 0 && j >= 0;
-         j--) {  // correction for little-endian order
+    for (int j = 0; left > 0 && j < 8;
+         j++) {  // correction for little-endian order
       uint8_t byte = (word >> (j * 8)) & 0xff;
       printf("%02x ", byte);
       rep.push_back(byte > 31 && byte < 127 ? byte : '.');
