@@ -12,25 +12,25 @@ find_package(PkgConfig)
 pkg_check_modules(LIBELF REQUIRED libelf)
 pkg_check_modules(CAPSTONE REQUIRED capstone)
 
-file(
-  GLOB SOURCES
-  "src/cli/src/*.c"
-  "src/cli/src/*.cpp"
-)
-
 add_executable(
-  bugme-cli
-  ${SOURCES}
+  bugme
+  "./src/ptraceWrappers.c"
+  "./src/brkPoint.cpp"
+  "./src/debugger.cpp"
+  "./src/disassembler.cpp"
+  "./src/elfParser.cpp"
+  "./src/main.cpp"
+  "./src/registers.cpp"
 )
 
 target_include_directories(
-  bugme-cli PRIVATE
-  src/cli/include
+  bugme PRIVATE
+  include
   ${LIBELF_INCLUDE_DIRS}
   ${CAPSTONE_INCLUDE_DIRS}
 )
 target_link_libraries(
-  bugme-cli PRIVATE
+  bugme PRIVATE
   ${LIBELF_LIBRARIES}
   ${CAPSTONE_LIBRARIES}
 )
