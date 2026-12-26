@@ -54,7 +54,7 @@ std::optional<uint64_t> ElfParser::getLoadAddress(pid_t pid) {
   std::string line;
 
   while (std::getline(procFile, line)) {
-    if (line.find(std::filesystem::absolute(mPath).string()) !=
+    if (line.find(std::filesystem::canonical(mPath).string()) !=
         std::string::npos) {
       std::string addrSpace, perms, offset;
       std::istringstream strStream(line);
