@@ -53,215 +53,6 @@ Debugger::Debugger(const char* program, char* const argv[])
   loadDisassembly();
 }
 
-void Debugger::run() {
-  std::string line;
-  while (true) {
-    std::cout << "bugme> " << std::flush;
-    if (!std::getline(std::cin, line)) break;
-    if (line.empty()) continue;
-    handleCommand(line);
-  }
-}
-
-void Debugger::cnt(int signal) {
-  ptContinue(mPid, signal);
-  wait();
-}
-
-void Debugger::getRegs() {
-  if (!mPExited) mRegs.getRegs();
-  mRegs.renderRegs();
-}
-
-void Debugger::setBP(uint64_t addr) {
-  auto [it, inserted] = mBrkPoints.emplace(addr, BreakPoint(mPid, addr));
-  if (inserted) {
-    it->second.enableBP();
-  }
-}
-
-void Debugger::setRegister(const Regs& reg, std::uint64_t value) {
-  mRegs.setRegister(reg, value);
-}
-
-void Debugger::wait() {
-  int status;
-  waitpid(mPid, &status, 0);
-
-  if (WIFEXITED(status)) {
-    std::cout << "Tracee exited with code: " << WEXITSTATUS(status) << "\n";
-    mPExited = true;
-    return;
-  }
-
-  if (WIFSTOPPED(status)) {
-    mRegs.getRegs();
-    if (WSTOPSIG(status) == SIGTRAP) handleTRAP();
-  } else if (WIFSIGNALED(status)) {
-    int signal = WTERMSIG(status);
-    std::cout << "\n### Tracee terminated with signal: " << signal << "\n";
-    mPExited = true;
-    return;
-  }
-}
-
-void Debugger::loadDisassembly() {
-  auto ts = mElf.loadTextSection();
-  if (!ts.has_value()) {
-    std::cerr << "could not load text section\n";
-    return;
-  }
-
-  auto disasInsns = mDisas.disasInstructions(ts->bytes.data(), ts->startAddr,
-                                             ts->bytes.size());
-  if (!disasInsns.has_value()) {
-    std::cerr << "could not disassemble code segment";
-    return;
-  }
-
-  mDisasInstructions = *disasInsns;
-
-  for (auto i = 0; i < mDisasInstructions.size(); i++)
-    mAddrInsn.emplace(mDisasInstructions[i].addr, i);
-}
-
-void Debugger::renderDisassembly(const uint64_t& addr, const size_t& num) {
-  if (mPExited) {
-    std::cerr << "tracee has exited\n";
-    return;
-  }
-  mRegs.getRegs();
-  uint64_t lookupAddr = addr;
-  if (mElf.isPIE()) {
-    auto loadAddr = mElf.getLoadAddress(mPid);
-    if (!loadAddr.has_value()) {
-      std::cerr << "couldnt resolve load address\n";
-      return;
-    }
-    if (*loadAddr < lookupAddr) lookupAddr -= *loadAddr;
-  }
-  auto offset = addr - lookupAddr;
-  auto rip = mRegs.getRegisterValue(Regs::rip);
-
-  if (auto it = mAddrInsn.find(lookupAddr); it != mAddrInsn.end()) {
-    auto ndx = it->second;
-    auto ptr = 0;
-    for (auto idx = ndx;
-         idx < std::min(num + ndx + 1, mDisasInstructions.size()); idx++) {
-      bool isRIP = mDisasInstructions[idx].addr == (rip - offset);
-      bool isBRK = mBrkPoints.count(mDisasInstructions[idx].addr + offset) > 0;
-      printf("%s%s0x%016lx <+%d>: %s\n", isBRK ? " " : "  ",
-             isRIP ? "▶ " : "  ", mDisasInstructions[idx].addr, ptr,
-             mDisasInstructions[idx].instruction.c_str());
-      ptr += mDisasInstructions[idx].size;
-    }
-  } else {
-    std::cerr << "lookup at 0x" << std::hex << lookupAddr << " is invalid.\n";
-    return;
-  }
-}
-
-std::optional<Debugger::MemRegion> Debugger::getRegion(const uint64_t& addr) {
-  auto procPath = "/proc/" + std::to_string(mPid) + "/maps";
-  std::ifstream procFile(procPath);
-  std::string line;
-
-  while (std::getline(procFile, line)) {
-    std::string addrSpace, perms;
-    std::istringstream strStream(line);
-
-    strStream >> addrSpace >> perms;
-    uint64_t start, end;
-    sscanf(addrSpace.c_str(), "%lx-%lx", &start, &end);
-    if (start <= addr && addr <= end) {
-      return MemRegion(
-          {start, end, perms[0] == 'r', perms[1] == 'w', perms[2] == 'x'});
-    }
-  }
-
-  return std::nullopt;
-}
-
-void Debugger::memWrite(std::uint64_t addr, std::uint64_t value) {
-  auto region = getRegion(addr);
-  if (!region.has_value()) {
-    std::cerr << "0x" << std::hex << addr << " is not mapped into memory\n";
-    return;
-  }
-  if (!region->w) {
-    std::cerr << "0x" << std::hex << addr << " is not writeable\n";
-    return;
-  }
-  if (addr + 7 > region->endAddr) {
-    std::cerr << "can not write a 64-bit word to 0x" << std::hex << addr
-              << "\n";
-    return;
-  }
-  ptWriteMem(mPid, addr, value);
-}
-
-void Debugger::memRead(std::uint64_t addr, std::size_t n) {
-  auto region = getRegion(addr);
-  if (!region.has_value()) {
-    std::cerr << "0x" << std::hex << addr << " is not mapped into memory\n";
-    return;
-  }
-  if (!region->r) {
-    std::cerr << "0x" << std::hex << addr << " is not readable\n";
-    return;
-  }
-  if (addr + n > region->endAddr) {
-    std::cerr << n << " bytes from 0x" << std::hex << addr
-              << " is not readable\n";
-    std::cout << "only " << (n = region->endAddr - addr)
-              << " bytes can be read\n";
-  }
-  for (auto i = 0; i < n; i += 16) {
-    auto left = n - i;  // number of bytes left to read
-    std::cout << "0x" << std::hex << addr + i << ": ";
-    std::string rep{};
-    long word = ptReadMem(mPid, addr + i);
-    for (int j = 7; left > 0 && j >= 0;
-         j--) {  // correction for little-endian order
-      uint8_t byte = (word >> (j * 8)) & 0xff;
-      printf("%02x ", byte);
-      rep.push_back(byte > 31 && byte < 127 ? byte : '.');
-      left--;
-    }
-    std::cout << "    ";
-
-    word = ptReadMem(mPid, addr + i + 8);
-    for (int j = 7; left > 0 && j >= 0;
-         j--) {  // correction for little-endian order
-      uint8_t byte = (word >> (j * 8)) & 0xff;
-      printf("%02x ", byte);
-      rep.push_back(byte > 31 && byte < 127 ? byte : '.');
-      left--;
-    }
-
-    auto written = n - i - left;
-    auto charsWritten = written * 3 + (written > 8 ? 4 : 0);
-    for (int j = 0; j < 56 - charsWritten; j++) std::cout << " ";
-    std::cout << rep << "\n";
-  }
-}
-
-void Debugger::handleTRAP() {
-  auto IP = mRegs.getRegisterValue(Regs::rip) - 1;
-  if (auto brkPoint = mBrkPoints.find(IP); brkPoint != mBrkPoints.end()) {
-    std::cout << "Breakpoint hit at 0x" << std::hex << IP << "\n";
-    brkPoint->second.disableBP();
-    mRegs.setRegister(Regs::rip, IP);
-
-    ptSingleStep(mPid);
-
-    int status;
-    waitpid(mPid, &status, 0);
-
-    brkPoint->second.enableBP();
-  }
-}
-
 void Debugger::loadCommands() {
   mCommands = {
       {"q",
@@ -444,6 +235,233 @@ void Debugger::loadCommands() {
        }}};
 }
 
+void Debugger::loadDisassembly() {
+  auto ts = mElf.loadTextSection();
+  if (!ts.has_value()) {
+    std::cerr << "could not load text section\n";
+    return;
+  }
+
+  auto disasInsns = mDisas.disasInstructions(ts->bytes.data(), ts->startAddr,
+                                             ts->bytes.size());
+  if (!disasInsns.has_value()) {
+    std::cerr << "could not disassemble code segment";
+    return;
+  }
+
+  mDisasInstructions = *disasInsns;
+
+  for (auto i = 0; i < mDisasInstructions.size(); i++)
+    mAddrInsn.emplace(mDisasInstructions[i].addr, i);
+}
+
+void Debugger::run() {
+  std::string line;
+  while (true) {
+    std::cout << "bugme> " << std::flush;
+    if (!std::getline(std::cin, line)) break;
+    if (line.empty()) continue;
+    handleCommand(line);
+  }
+}
+
+void Debugger::handleCommand(std::string& line) {
+  std::istringstream cmd(line);
+  std::vector<std::string> tokens{};
+  std::string token;
+
+  while (cmd >> token) {
+    tokens.push_back(token);
+  }
+  if (tokens.empty()) return;
+
+  if (auto it = mCommands.find(tokens[0]); it != mCommands.end()) {
+    it->second(tokens);
+  } else {
+    std::cerr << "unknown command: " << tokens[0] << "\n";
+    return;
+  }
+}
+
+void Debugger::cnt(int signal) {
+  ptContinue(mPid, signal);
+  wait();
+}
+
+void Debugger::getRegs() {
+  if (!mPExited) mRegs.getRegs();
+  mRegs.renderRegs();
+}
+
+void Debugger::setBP(uint64_t addr) {
+  auto [it, inserted] = mBrkPoints.emplace(addr, BreakPoint(mPid, addr));
+  if (inserted) {
+    it->second.enableBP();
+  }
+}
+
+void Debugger::setRegister(const Regs& reg, std::uint64_t value) {
+  mRegs.setRegister(reg, value);
+}
+
+void Debugger::wait() {
+  int status;
+  waitpid(mPid, &status, 0);
+
+  if (WIFEXITED(status)) {
+    std::cout << "Tracee exited with code: " << WEXITSTATUS(status) << "\n";
+    mPExited = true;
+    return;
+  }
+
+  if (WIFSTOPPED(status)) {
+    mRegs.getRegs();
+    if (WSTOPSIG(status) == SIGTRAP) handleTRAP();
+  } else if (WIFSIGNALED(status)) {
+    int signal = WTERMSIG(status);
+    std::cout << "\n### Tracee terminated with signal: " << signal << "\n";
+    mPExited = true;
+    return;
+  }
+}
+
+void Debugger::renderDisassembly(const uint64_t& addr, const size_t& num) {
+  if (mPExited) {
+    std::cerr << "tracee has exited\n";
+    return;
+  }
+  mRegs.getRegs();
+  uint64_t lookupAddr = addr;
+  if (mElf.isPIE()) {
+    auto loadAddr = mElf.getLoadAddress(mPid);
+    if (!loadAddr.has_value()) {
+      std::cerr << "couldnt resolve load address\n";
+      return;
+    }
+    if (*loadAddr < lookupAddr) lookupAddr -= *loadAddr;
+  }
+  auto offset = addr - lookupAddr;
+  auto rip = mRegs.getRegisterValue(Regs::rip);
+
+  if (auto it = mAddrInsn.find(lookupAddr); it != mAddrInsn.end()) {
+    auto ndx = it->second;
+    auto ptr = 0;
+    for (auto idx = ndx;
+         idx < std::min(num + ndx + 1, mDisasInstructions.size()); idx++) {
+      bool isRIP = mDisasInstructions[idx].addr == (rip - offset);
+      bool isBRK = mBrkPoints.count(mDisasInstructions[idx].addr + offset) > 0;
+      printf("%s%s0x%016lx <+%d>: %s\n", isBRK ? " " : "  ",
+             isRIP ? "▶ " : "  ", mDisasInstructions[idx].addr, ptr,
+             mDisasInstructions[idx].instruction.c_str());
+      ptr += mDisasInstructions[idx].size;
+    }
+  } else {
+    std::cerr << "lookup at 0x" << std::hex << lookupAddr << " is invalid.\n";
+    return;
+  }
+}
+
+std::optional<Debugger::MemRegion> Debugger::getRegion(const uint64_t& addr) {
+  auto procPath = "/proc/" + std::to_string(mPid) + "/maps";
+  std::ifstream procFile(procPath);
+  std::string line;
+
+  while (std::getline(procFile, line)) {
+    std::string addrSpace, perms;
+    std::istringstream strStream(line);
+
+    strStream >> addrSpace >> perms;
+    uint64_t start, end;
+    sscanf(addrSpace.c_str(), "%lx-%lx", &start, &end);
+    if (start <= addr && addr <= end) {
+      return MemRegion(
+          {start, end, perms[0] == 'r', perms[1] == 'w', perms[2] == 'x'});
+    }
+  }
+
+  return std::nullopt;
+}
+
+void Debugger::memWrite(std::uint64_t addr, std::uint64_t value) {
+  auto region = getRegion(addr);
+  if (!region.has_value()) {
+    std::cerr << "0x" << std::hex << addr << " is not mapped into memory\n";
+    return;
+  }
+  if (!region->w) {
+    std::cerr << "0x" << std::hex << addr << " is not writeable\n";
+    return;
+  }
+  if (addr + 7 > region->endAddr) {
+    std::cerr << "can not write a 64-bit word to 0x" << std::hex << addr
+              << "\n";
+    return;
+  }
+  ptWriteMem(mPid, addr, value);
+}
+
+void Debugger::memRead(std::uint64_t addr, std::size_t n) {
+  auto region = getRegion(addr);
+  if (!region.has_value()) {
+    std::cerr << "0x" << std::hex << addr << " is not mapped into memory\n";
+    return;
+  }
+  if (!region->r) {
+    std::cerr << "0x" << std::hex << addr << " is not readable\n";
+    return;
+  }
+  if (addr + n > region->endAddr) {
+    std::cerr << n << " bytes from 0x" << std::hex << addr
+              << " is not readable\n";
+    std::cout << "only " << (n = region->endAddr - addr)
+              << " bytes can be read\n";
+  }
+  for (auto i = 0; i < n; i += 16) {
+    auto left = n - i;  // number of bytes left to read
+    std::cout << "0x" << std::hex << addr + i << ": ";
+    std::string rep{};
+    long word = ptReadMem(mPid, addr + i);
+    for (int j = 7; left > 0 && j >= 0;
+         j--) {  // correction for little-endian order
+      uint8_t byte = (word >> (j * 8)) & 0xff;
+      printf("%02x ", byte);
+      rep.push_back(byte > 31 && byte < 127 ? byte : '.');
+      left--;
+    }
+    std::cout << "    ";
+
+    word = ptReadMem(mPid, addr + i + 8);
+    for (int j = 7; left > 0 && j >= 0;
+         j--) {  // correction for little-endian order
+      uint8_t byte = (word >> (j * 8)) & 0xff;
+      printf("%02x ", byte);
+      rep.push_back(byte > 31 && byte < 127 ? byte : '.');
+      left--;
+    }
+
+    auto written = n - i - left;
+    auto charsWritten = written * 3 + (written > 8 ? 4 : 0);
+    for (int j = 0; j < 56 - charsWritten; j++) std::cout << " ";
+    std::cout << rep << "\n";
+  }
+}
+
+void Debugger::handleTRAP() {
+  auto IP = mRegs.getRegisterValue(Regs::rip) - 1;
+  if (auto brkPoint = mBrkPoints.find(IP); brkPoint != mBrkPoints.end()) {
+    std::cout << "Breakpoint hit at 0x" << std::hex << IP << "\n";
+    brkPoint->second.disableBP();
+    mRegs.setRegister(Regs::rip, IP);
+
+    ptSingleStep(mPid);
+
+    int status;
+    waitpid(mPid, &status, 0);
+
+    brkPoint->second.enableBP();
+  }
+}
+
 void Debugger::backTrace() {
   if (mPExited) {
     std::cerr << "tracee has exited\n";
@@ -555,22 +573,4 @@ uint64_t Debugger::parseAddr(const std::string& expr) {
   }
 
   return base;
-}
-
-void Debugger::handleCommand(std::string& line) {
-  std::istringstream cmd(line);
-  std::vector<std::string> tokens{};
-  std::string token;
-
-  while (cmd >> token) {
-    tokens.push_back(token);
-  }
-  if (tokens.empty()) return;
-
-  if (auto it = mCommands.find(tokens[0]); it != mCommands.end()) {
-    it->second(tokens);
-  } else {
-    std::cerr << "unknown command: " << tokens[0] << "\n";
-    return;
-  }
 }
