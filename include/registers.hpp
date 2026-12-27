@@ -32,11 +32,11 @@ enum class Regs {
 class Registers {
  public:
   explicit Registers(pid_t pid);
-  Registers() = delete;
-  Registers(const Registers&) = delete;
-  Registers& operator=(const Registers&) = delete;
-  Registers(Registers&&) = delete;
-  Registers& operator=(Registers&&) = delete;
+  Registers()                             = delete;
+  Registers(const Registers&)             = delete;
+  Registers& operator=(const Registers&)  = delete;
+  Registers(Registers&&)                  = delete;
+  Registers& operator=(Registers&&)       = delete;
 
   void getRegs();
   void setRegs(user_regs_struct& regs);
