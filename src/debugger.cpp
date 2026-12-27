@@ -223,7 +223,12 @@ void Debugger::loadCommands() {
                if (*loadAddr < lookupAddr) lookupAddr -= *loadAddr;
              }
              auto offset = addr - lookupAddr;
-             auto idx = mAddrInsn.find(lookupAddr)->second, i = idx;
+             auto it = mAddrInsn.find(lookupAddr);
+             if (it == mAddrInsn.end()) {
+               std::cerr << *name << " is not the start of an instruction.\n";
+               return;
+             }
+             auto idx = it->second, i = idx;
              while (i < mDisasInstructions.size() &&
                     mDisasInstructions[i++].instruction != "ret");
              std::cout << *name << ":\n";
