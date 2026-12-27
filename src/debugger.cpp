@@ -70,7 +70,6 @@ void Debugger::loadCommands() {
                         "(type y/Y to exit) ";
            std::string response;
            std::getline(std::cin, response);
-           if (response.back() == '\n') response.pop_back();
            if (response != "Y" && response != "y") return;
          }
          kill(mPid, SIGTERM);
