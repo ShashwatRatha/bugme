@@ -26,8 +26,8 @@ class Debugger {
   void run();
 
  private:
-  bool mPExited;
   pid_t mPid;
+  bool mPExited;
   Registers mRegs;
   ElfParser mElf;
   std::unordered_map<uint64_t, BreakPoint> mBrkPoints;

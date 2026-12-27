@@ -3,7 +3,6 @@
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <sys/ptrace.h>
 #include <sys/types.h>
 #include <sys/user.h>
@@ -48,23 +47,33 @@ long ptReadMem(pid_t pid, uint64_t addr) {
 }
 
 // Write a word to tracee memory
-long ptWriteMem(pid_t pid, uint64_t addr, long data) {
+long ptWriteMem(pid_t pid, uint64_t addr, unsigned long data) {
   return ptrace(PTRACE_POKEDATA, pid, (void *)addr, (void *)data);
 }
 
 // Fork and exec a new traced process
 pid_t ptSpawn(const char *program, char *const argv[]) {
   pid_t pid = fork();
+  if (pid == -1) {
+    perror("fork");
+    return -1;
+  }
 
   if (pid == 0) {
     // in child
-    ptrace(PTRACE_TRACEME, 0, NULL, NULL);
+    if (ptrace(PTRACE_TRACEME, 0, NULL, NULL) == -1) {
+      perror("ptrace");
+      _exit(-1);
+    }
     execvp(program, argv);
     perror("execve");
-    exit(1);
+    _exit(-1);
   }
   // in parent
   int status;
-  waitpid(pid, &status, 0);
+  if (waitpid(pid, &status, 0) == -1) {
+    perror("waitpid");
+    return -1;
+  }
   return pid;
 }

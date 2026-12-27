@@ -27,7 +27,7 @@ long ptSetRegs(pid_t pid, struct user_regs_struct *regs);
 // Read the word at offset 'addr' in the process
 long ptReadMem(pid_t pid, uint64_t addr);
 // Write a word 'data' at offset 'addr' in process
-long ptWriteMem(pid_t pid, uint64_t addr, long data);
+long ptWriteMem(pid_t pid, uint64_t addr, unsigned long data);
 
 #ifdef __cplusplus
 }

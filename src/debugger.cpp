@@ -43,15 +43,13 @@
 using CommandArg = const std::vector<std::string>&;
 
 Debugger::Debugger(const char* program, char* const argv[])
-    : mPid(ptSpawn(program, argv)),
-      mElf(program),
-      mPExited(false),
+    : mPid{ptSpawn(program, argv)},
+      mPExited{false},
       mRegs(mPid),
-      // mDisas(),
-      mAddrInsn(),
-      // mDisasInstructions(),
-      mCommands(),
-      mBrkPoints() {
+      mElf(program),
+      mBrkPoints{},
+      mCommands{},
+      mAddrInsn{} {
   loadCommands();
   loadDisassembly();
 }
@@ -89,7 +87,7 @@ void Debugger::loadCommands() {
            return;
          }
        }},
-      {"cnt", [&](CommandArg tokens) { cnt(); }},
+      {"cnt", [&](CommandArg) { cnt(); }},
       {"regs",
        [&](CommandArg tokens) {
          if (tokens.size() != 1) {
@@ -183,7 +181,7 @@ void Debugger::loadCommands() {
          ptSingleStep(mPid);
          wait();
        }},
-      {"help", [&](CommandArg tokens) { printf(HELP_TXT); }},
+      {"help", [&](CommandArg) { printf(HELP_TXT); }},
       {"disas", [&](CommandArg tokens) {
          if (tokens.size() != 2 && tokens.size() != 3) {
            std::cerr << "usage: disas <hex addr|symbol> [n]\n";
@@ -226,15 +224,14 @@ void Debugger::loadCommands() {
                }
                if (*loadAddr < lookupAddr) lookupAddr -= *loadAddr;
              }
-             auto offset = addr - lookupAddr;
              auto it = mAddrInsn.find(lookupAddr);
              if (it == mAddrInsn.end()) {
                std::cerr << *name << " is not the start of an instruction.\n";
                return;
              }
-             auto idx = it->second, i = idx;
+             std::size_t idx = static_cast<std::size_t>(it->second), i = idx;
              while (i < mDisasInstructions.size() &&
-                    mDisasInstructions[i++].instruction != "ret");
+                    mDisasInstructions[i].instruction != "ret");
              std::cout << *name << ":\n";
              renderDisassembly(addr, i - 1 - idx);
            } else {
@@ -260,7 +257,7 @@ void Debugger::loadDisassembly() {
 
   mDisasInstructions = *disasInsns;
 
-  for (auto i = 0; i < mDisasInstructions.size(); i++)
+  for (std::size_t i = 0; i < mDisasInstructions.size(); i++)
     mAddrInsn.emplace(mDisasInstructions[i].addr, i);
 }
 
@@ -298,8 +295,10 @@ void Debugger::cnt(int signal) {
 }
 
 void Debugger::getRegs() {
-  if (!mPExited) mRegs.getRegs();
-  mRegs.renderRegs();
+  if (!mPExited) {
+    if (mRegs.getRegisters() == -1) return;
+  };
+  mRegs.renderRegisters();
 }
 
 void Debugger::setBP(uint64_t addr) {
@@ -324,7 +323,7 @@ void Debugger::wait() {
   }
 
   if (WIFSTOPPED(status)) {
-    mRegs.getRegs();
+    if (mRegs.getRegisters() == -1) return;
     if (WSTOPSIG(status) == SIGTRAP) handleTRAP();
   } else if (WIFSIGNALED(status)) {
     int signal = WTERMSIG(status);
@@ -339,7 +338,7 @@ void Debugger::renderDisassembly(const uint64_t& addr, const size_t& num) {
     std::cerr << "tracee has exited\n";
     return;
   }
-  mRegs.getRegs();
+  if (mRegs.getRegisters() == -1) return;
   uint64_t lookupAddr = addr;
   if (mElf.isPIE()) {
     auto loadAddr = mElf.getLoadAddress(mPid);
@@ -355,8 +354,9 @@ void Debugger::renderDisassembly(const uint64_t& addr, const size_t& num) {
   if (auto it = mAddrInsn.find(lookupAddr); it != mAddrInsn.end()) {
     auto ndx = it->second;
     auto ptr = 0;
-    for (auto idx = ndx;
-         idx < std::min(num + ndx + 1, mDisasInstructions.size()); idx++) {
+    for (std::size_t idx = static_cast<std::size_t>(ndx);
+         idx < std::min(num + static_cast<std::size_t>(ndx) + 1,
+           mDisasInstructions.size()); idx++) {
       bool isRIP = mDisasInstructions[idx].addr == (rip - offset);
       bool isBRK = mBrkPoints.count(mDisasInstructions[idx].addr + offset) > 0;
       printf("%s%s0x%016lx <+%d>: %s\n", isBRK ? " " : "  ",
@@ -425,7 +425,7 @@ void Debugger::memRead(std::uint64_t addr, std::size_t n) {
     std::cout << "only " << (n = region->endAddr - addr)
               << " bytes can be read\n";
   }
-  for (auto i = 0; i < n; i += 16) {
+  for (std::size_t i = 0; i < n; i += 16) {
     auto left = n - i;  // number of bytes left to read
     std::cout << "0x" << std::hex << addr + i << ": ";
     std::string rep{};
@@ -434,7 +434,7 @@ void Debugger::memRead(std::uint64_t addr, std::size_t n) {
          j++) {  // correction for little-endian order
       uint8_t byte = (word >> (j * 8)) & 0xff;
       printf("%02x ", byte);
-      rep.push_back(byte > 31 && byte < 127 ? byte : '.');
+      rep.push_back(byte > 31 && byte < 127 ? static_cast<char>(byte) : '.');
       left--;
     }
     std::cout << "    ";
@@ -444,12 +444,12 @@ void Debugger::memRead(std::uint64_t addr, std::size_t n) {
          j++) {  // correction for little-endian order
       uint8_t byte = (word >> (j * 8)) & 0xff;
       printf("%02x ", byte);
-      rep.push_back(byte > 31 && byte < 127 ? byte : '.');
+      rep.push_back(byte > 31 && byte < 127 ? static_cast<char>(byte) : '.');
       left--;
     }
 
-    auto written = n - i - left;
-    auto charsWritten = written * 3 + (written > 8 ? 4 : 0);
+    int written = static_cast<int>(n - i - left);
+    int charsWritten = written * 3 + (written > 8 ? 4 : 0);
     for (int j = 0; j < 56 - charsWritten; j++) std::cout << " ";
     std::cout << rep << "\n";
   }
@@ -476,7 +476,7 @@ void Debugger::backTrace() {
     std::cerr << "tracee has exited\n";
     return;
   }
-  mRegs.getRegs();
+  if (mRegs.getRegisters() == -1) return;
   auto rip = mRegs.getRegisterValue(Regs::rip);
   auto rbp = mRegs.getRegisterValue(Regs::rbp);
   auto frameNumber = 0;

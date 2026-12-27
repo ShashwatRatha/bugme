@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <iostream>
 #include <optional>
 #include <stdexcept>
 
@@ -34,19 +35,23 @@ static const struct {
 
 Registers::Registers(pid_t pid) : mPid(pid), mRegs{} {}
 
-void Registers::getRegs() {
+[[nodiscard]] int Registers::getRegisters() {
   if (ptGetRegs(mPid, &mRegs) == -1) {
     std::perror("registers");
-    exit(1);
+    return -1;
   }
+
+  return 0;
 }
 
-void Registers::setRegs(user_regs_struct &regs) {
+[[nodiscard]] int Registers::setRegisters(user_regs_struct &regs) {
   if (ptSetRegs(mPid, &regs) == -1) {
     std::perror("registers");
-    exit(1);
+    return -1;
   }
+
   mRegs = regs;
+  return 0;
 }
 
 const std::optional<Regs> Registers::getRegister(
@@ -70,20 +75,27 @@ uint64_t Registers::getRegisterValue(Regs regIdx) const {
   throw std::runtime_error("Unknown Register");
 }
 
-void Registers::setRegister(const Regs regIdx, uint64_t value) {
-  getRegs();
+[[nodiscard]] int Registers::setRegister(const Regs regIdx, uint64_t value) {
+  if (getRegisters() == -1) {
+    std::cerr << "Can not get register values.\n";
+    return -1;
+  }
   for (auto reg : RegDesc) {
     if (regIdx == reg.regIdx) {
       *(uint64_t *)((uint8_t *)&mRegs + reg.offset) = value;
-      setRegs(mRegs);
-      return;
+      if (setRegisters(mRegs) == -1) {
+        std::cerr << "Can not set register value.\n";
+        return -1;
+      }
+      return 0;
     }
   }
 
-  throw std::runtime_error("Unknown Register");
+  std::cerr << "Invalid register\n";
+  return 1;
 }
 
-void Registers::renderRegs() const {
+void Registers::renderRegisters() const {
   printf("%-6s 0x%018lx\n", "rip", getRegisterValue(Regs::rip));
   for (auto i = 0; i < 4; i++) {
     printf("%-6s 0x%-22.18lx", RegDesc[4 * i].name,

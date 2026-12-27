@@ -26,7 +26,7 @@ Disassembler::disasInstructions(const uint8_t* codeSeg,
   std::vector<Instruction> disasCode;
   disasCode.reserve(disasNum);
 
-  for (auto i = 0; i < disasNum; i++) {
+  for (std::size_t i = 0; i < disasNum; i++) {
     Instruction in;
     in.instruction = std::string(instructions[i].mnemonic);
     if (instructions[i].op_str[0] != 0)

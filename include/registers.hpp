@@ -38,12 +38,12 @@ class Registers {
   Registers(Registers&&)                  = delete;
   Registers& operator=(Registers&&)       = delete;
 
-  void getRegs();
-  void setRegs(user_regs_struct& regs);
+  int getRegisters();
+  int setRegisters(user_regs_struct& regs);
   const std::optional<Regs> getRegister(const std::string& regName) const;
   uint64_t getRegisterValue(Regs reg) const;
-  void setRegister(const Regs reg, uint64_t value);
-  void renderRegs() const;
+  int setRegister(const Regs reg, uint64_t value);
+  void renderRegisters() const;
 
  private:
   pid_t mPid;

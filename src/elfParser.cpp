@@ -20,11 +20,11 @@
 
 ElfParser::ElfParser(const std::string& executablePath)
     : mPath(executablePath),
-      mSymbolTable(),
-      mAddrMap(),
-      mIsPIE(false),
       mElfHandle(nullptr),
-      mFD(-1) {
+      mFD(-1),
+      mIsPIE(false),
+      mSymbolTable(),
+      mAddrMap() {
   determineIfPIE();
 }
 
@@ -158,7 +158,7 @@ void ElfParser::loadSymbols() {
     // static symbol table
     if (sectionHdr.sh_type == SHT_SYMTAB || sectionHdr.sh_type == SHT_DYNSYM) {
       Elf_Data* data = elf_getdata(section, NULL);
-      uint32_t num = sectionHdr.sh_size / sectionHdr.sh_entsize;
+      int num = static_cast<int>(sectionHdr.sh_size / sectionHdr.sh_entsize);
 
       for (auto idx = 0; idx < num; idx++) {
         GElf_Sym symEntry;
@@ -166,8 +166,8 @@ void ElfParser::loadSymbols() {
 
         if (symEntry.st_shndx == SHN_UNDEF || symEntry.st_value == 0) continue;
 
-        std::string name =
-            elf_strptr(mElfHandle, sectionHdr.sh_link, symEntry.st_name) ?: "";
+        auto posStr = elf_strptr(mElfHandle, sectionHdr.sh_link, symEntry.st_name);
+        std::string name = (posStr != NULL) ? std::string(posStr) : "";
         if (!name.empty()) mSymbolTable.emplace(name, symEntry.st_value);
 
         if (GELF_ST_TYPE(symEntry.st_info) == STT_FUNC) {

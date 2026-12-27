@@ -1,0 +1,56 @@
+CompileFlags:
+  CompilationDatabase: build
+
+InlayHints:
+  Enabled: Yes
+  ParameterNames: Yes
+  DeducedTypes: Yes
+  Designators: Yes
+  BlockEnd: Yes
+  DefaultArguments: Yes
+  TypeNameLimit: 0
+
+Hover:
+  ShowAKA: Yes
+
+---
+If:
+  PathMatch: (src|tests)/.*
+CompileFlags:
+  Add:
+    - -Wall
+    - -Wextra
+    - -Wpedantic
+    - -Werror
+    - -Wconversion
+    - -Wsign-conversion
+    - -Werror=conversion
+    - -Werror=sign-conversion
+    - -Werror=float-conversion
+    - -Werror=shorten-64-to-32
+    - -Wshadow
+    - -Wcast-align
+    - -Wunused
+    - -Woverloaded-virtual
+    - -Wnull-dereference
+    - -Wdouble-promotion
+    - -Wformat=2
+    - -Wimplicit-fallthrough
+    - -Wextra-semi
+    - -Wundef
+    - -Wmissing-declarations
+    - -Wzero-as-null-pointer-constant
+    - -Ilib
+
+Diagnostics:
+  UnusedIncludes: Strict
+  MissingIncludes: None
+  ClangTidy:
+    FastCheckFilter: None
+
+# ---
+# If:
+#   PathMatch: src/.*
+# CompileFlags:
+#   Add:
+#     - -fno-exceptions

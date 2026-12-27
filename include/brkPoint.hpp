@@ -22,8 +22,8 @@ class BreakPoint {
   std::uint64_t getAddr() const;
 
   // methods
-  void enableBP();
-  void disableBP();
+  int enableBP();
+  int disableBP();
 
  private:
   pid_t mPid = -1;
