@@ -3,7 +3,9 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 
+#include <charconv>
 #include <csignal>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -16,6 +18,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <vector>
 
@@ -129,13 +132,15 @@ void Debugger::loadCommands() {
            return;
          }
          if (tokens.size() == 3) {
-           try {
-             auto val = std::stoi(tokens[2]);
-             memRead(addr, val);
-           } catch (const std::exception& e) {
-             std::cerr << "invalid byte count " << tokens[2] << "\n";
+           std::size_t n{};
+           auto start = tokens[2].data(), end = tokens[2].data() + tokens[2].size();
+           auto res = std::from_chars(start, end, n);
+           if (res.ec != std::errc() || res.ptr != end) {
+             std::cerr << tokens[2] << " is not convertible to number.\n";
              return;
            }
+
+           memRead(addr, n);
          } else {
            memRead(addr);
          }
@@ -415,7 +420,7 @@ void Debugger::memRead(std::uint64_t addr, std::size_t n) {
     std::cerr << "0x" << std::hex << addr << " is not readable\n";
     return;
   }
-  if (addr + n > region->endAddr) {
+  if (n > region->endAddr - addr) {
     std::cerr << n << " bytes from 0x" << std::hex << addr
               << " is not readable\n";
     std::cout << "only " << (n = region->endAddr - addr)
