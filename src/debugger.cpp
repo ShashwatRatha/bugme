@@ -50,6 +50,10 @@ Debugger::Debugger(const char* program, char* const argv[])
       mBrkPoints{},
       mCommands{},
       mAddrInsn{} {
+  if (mPid == -1) {
+    throw std::runtime_error("Unable to launch required process");
+  }
+
   loadCommands();
   loadDisassembly();
 }

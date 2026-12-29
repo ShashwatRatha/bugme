@@ -63,11 +63,11 @@ pid_t ptSpawn(const char *program, char *const argv[]) {
     // in child
     if (ptrace(PTRACE_TRACEME, 0, NULL, NULL) == -1) {
       perror("ptrace");
-      _exit(-1);
+      _exit(127);
     }
     execvp(program, argv);
     perror("execve");
-    _exit(-1);
+    _exit(127);
   }
   // in parent
   int status;
