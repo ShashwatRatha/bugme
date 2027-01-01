@@ -235,7 +235,7 @@ void Debugger::loadCommands() {
              }
              std::size_t idx = static_cast<std::size_t>(it->second), i = idx;
              while (i < mDisasInstructions.size() &&
-                    mDisasInstructions[i].instruction != "ret");
+                    mDisasInstructions[i++].instruction != "ret");
              std::cout << *name << ":\n";
              renderDisassembly(addr, i - 1 - idx);
            } else {
