@@ -75,5 +75,5 @@ pid_t ptSpawn(const char *program, char *const argv[]) {
     perror("waitpid");
     return -1;
   }
-  return pid;
+  return WIFSTOPPED(status) != 0 ? pid : -1;
 }
